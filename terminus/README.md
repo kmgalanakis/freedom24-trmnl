@@ -25,10 +25,10 @@ Each folder holds two files in the format that Terminus itself exports and impor
 ## Performance screen
 
 - The portfolio total, and a badge with the change over the last two weeks.
-- A row with today's change and the two-week high and low.
+- A 3×2 grid: change today, total profit or loss, invested amount, the two-week high and low, and cost basis.
 - A line chart of the portfolio value at each weekday close, ending at the live value. The open circle marks now.
 - A row of bars with the change on each day. A filled bar is a gain, and an outlined bar is a loss.
-- A table of the holdings of 1% or more, with value, weight, two-week change and today's change.
+- A table of the holdings of 1% or more, with value, weight, two-week change (`2W`), today's change, and profit or loss.
 
 The chart prices today's holdings at each past close. It ignores trades and deposits inside the two weeks.
 See [History](../README.md#history) in the main README.

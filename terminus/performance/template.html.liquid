@@ -12,12 +12,13 @@
       .pc__badge--down { background: #000; color: #fff; }
       .pc__badge-v { font-size: 26px; font-weight: 800; }
       .pc__badge-s { font-size: 15px; font-weight: 600; }
-      .pc__stats { display: flex; border: 3px solid #000; border-radius: 14px; overflow: hidden; }
-      .pc__stat { flex: 1; padding: 8px 14px; border-left: 2px solid #000; min-width: 0; }
-      .pc__stat:first-child { border-left: 0; }
+      .pc__stats { display: grid; grid-template-columns: repeat(3, 1fr); border: 3px solid #000; border-radius: 14px; overflow: hidden; }
+      .pc__stat { padding: 7px 14px; border-left: 2px solid #000; min-width: 0; }
+      .pc__stat:nth-child(3n+1) { border-left: 0; }
+      .pc__stat:nth-child(n+4) { border-top: 2px solid #000; }
       .pc__stat--down { background: #000; color: #fff; }
       .pc__stat-v { font-size: 22px; font-weight: 800; margin-top: 2px; white-space: nowrap; }
-      .pc__sub { font-size: 14px; font-weight: 500; }
+      .pc__sub { font-size: 14px; font-weight: 500; margin-left: 6px; }
       .pc__chart { position: relative; margin-right: 70px; border-left: 2px solid #000; border-bottom: 2px solid #000; }
       .pc__dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #000; }
       .pc__dot--now { width: 18px; height: 18px; margin: -9px 0 0 -9px; background: #fff; border: 4px solid #000; box-sizing: border-box; }
@@ -28,7 +29,7 @@
       .pc__xlab:last-child { transform: translateX(-100%); }
       .pc__bars { display: flex; gap: 6px; margin-right: 70px; }
       .pc__day { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; }
-      .pc__half { width: 100%; height: 34px; display: flex; justify-content: center; }
+      .pc__half { width: 100%; height: 28px; display: flex; justify-content: center; }
       .pc__half--up { align-items: flex-end; border-bottom: 2px solid #000; }
       .pc__half--down { align-items: flex-start; }
       .pc__bar { width: 70%; }
@@ -36,11 +37,12 @@
       .pc__bar--down { background: #fff; border: 2px solid #000; border-top: 0; box-sizing: border-box; }
       .pc__daylab { font-size: 12px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
       .pc__table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-      .pc__table th { font-size: 14px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; text-align: right; padding: 0 0 6px 10px; border-bottom: 3px solid #000; }
+      .pc__table th { font-size: 13px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; text-align: right; padding: 0 0 6px 10px; border-bottom: 3px solid #000; }
       .pc__table th:first-child, .pc__table td:first-child { padding-left: 0; text-align: left; }
-      .pc__table td { font-size: 22px; font-weight: 700; text-align: right; padding: 8px 0 8px 10px; line-height: 1.15; border-bottom: 1px solid #000; white-space: nowrap; overflow: hidden; }
-      .pc__table col.c1 { width: 34%; } .pc__table col.c2 { width: 20%; } .pc__table col.c3 { width: 14%; } .pc__table col.c4 { width: 16%; } .pc__table col.c5 { width: 16%; }
-      .pc__nm { display: block; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; padding-right: 12px; }
+      .pc__table td { font-size: 20px; font-weight: 700; text-align: right; padding: 8px 0 8px 10px; line-height: 1.15; border-bottom: 1px solid #000; white-space: nowrap; overflow: hidden; }
+      .pc__table col.c1 { width: 22%; } .pc__table col.c2 { width: 17%; } .pc__table col.c3 { width: 13%; } .pc__table col.c4 { width: 15%; } .pc__table col.c5 { width: 15%; } .pc__table col.c6 { width: 18%; }
+      .pc__nm { display: block; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+      .pc__table td:first-child .pc__nm { padding-right: 10px; }
       .pc__neg { font-weight: 800; text-decoration: underline; }
       .pc__err { font-size: 26px; line-height: 1.3; margin: auto; text-align: center; max-width: 80%; }
     </style>
@@ -62,18 +64,22 @@
           </div>
         </div>
 
+        {%- if d.pl < 0 -%}{%- assign pdir = "down" -%}{%- assign psign = "" -%}{%- else -%}{%- assign pdir = "up" -%}{%- assign psign = "+" -%}{%- endif -%}
         <div class="pc__stats">
-          <div class="pc__stat pc__stat--{{ ddir }}"><div class="pc__k">Today</div><div class="pc__stat-v">{{ dsign }}{{ d.day_change | round | number_with_delimiter }}</div><div class="pc__sub">{{ dsign }}{{ d.day_change_pct }}%</div></div>
+          <div class="pc__stat pc__stat--{{ ddir }}"><div class="pc__k">Today</div><div class="pc__stat-v">{{ dsign }}{{ d.day_change | round | number_with_delimiter }}<span class="pc__sub">{{ dsign }}{{ d.day_change_pct }}%</span></div></div>
+          <div class="pc__stat pc__stat--{{ pdir }}"><div class="pc__k">Total P/L</div><div class="pc__stat-v">{{ psign }}{{ d.pl | round | number_with_delimiter }}<span class="pc__sub">{{ psign }}{{ d.pl_pct }}%</span></div></div>
+          <div class="pc__stat"><div class="pc__k">Invested</div><div class="pc__stat-v">{{ d.invested | round | number_with_delimiter }}</div></div>
           <div class="pc__stat"><div class="pc__k">2-week high</div><div class="pc__stat-v">{{ d.history_high | round | number_with_delimiter }}</div></div>
           <div class="pc__stat"><div class="pc__k">2-week low</div><div class="pc__stat-v">{{ d.history_low | round | number_with_delimiter }}</div></div>
+          <div class="pc__stat"><div class="pc__k">Cost</div><div class="pc__stat-v">{{ d.cost | round | number_with_delimiter }}</div></div>
         </div>
 
         <div class="pc__chart">
-          <svg width="100%" viewBox="0 0 1000 460" preserveAspectRatio="none" style="display: block; overflow: visible">
-            <polygon points="0,460 {% for p in d.history %}{{ p.x }},{{ p.y | times: 4.6 }} {% endfor %}1000,460" fill="#d9d9d9" />
-            <line x1="0" y1="36.8" x2="1000" y2="36.8" stroke="#000" stroke-width="2" stroke-dasharray="8 8" />
-            <line x1="0" y1="423.2" x2="1000" y2="423.2" stroke="#000" stroke-width="2" stroke-dasharray="8 8" />
-            <polyline points="{% for p in d.history %}{{ p.x }},{{ p.y | times: 4.6 }} {% endfor %}" fill="none" stroke="#000" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+          <svg width="100%" viewBox="0 0 1000 420" preserveAspectRatio="none" style="display: block; overflow: visible">
+            <polygon points="0,420 {% for p in d.history %}{{ p.x }},{{ p.y | times: 4.2 }} {% endfor %}1000,420" fill="#d9d9d9" />
+            <line x1="0" y1="33.6" x2="1000" y2="33.6" stroke="#000" stroke-width="2" stroke-dasharray="8 8" />
+            <line x1="0" y1="386.4" x2="1000" y2="386.4" stroke="#000" stroke-width="2" stroke-dasharray="8 8" />
+            <polyline points="{% for p in d.history %}{{ p.x }},{{ p.y | times: 4.2 }} {% endfor %}" fill="none" stroke="#000" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
           </svg>
           {%- for p in d.history -%}
             <span class="pc__dot{% if forloop.last %} pc__dot--now{% endif %}" style="left: {{ p.x | divided_by: 10.0 }}%; top: {{ p.y }}%"></span>
@@ -102,21 +108,23 @@
         </div>
 
         <table class="pc__table">
-          <colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"></colgroup>
+          <colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"><col class="c6"></colgroup>
           <thead>
-            <tr><th>Holding</th><th>Value</th><th>Weight</th><th>2 weeks</th><th>Today</th></tr>
+            <tr><th>Holding</th><th>Value</th><th>Weight</th><th>2W</th><th>Today</th><th>P/L</th></tr>
           </thead>
           <tbody>
             {%- for h in d.holdings -%}
               {%- if h.weight >= 1 -%}
                 {%- if h.history_change_pct < 0 -%}{%- assign ws = "" -%}{%- assign wc = "pc__neg" -%}{%- else -%}{%- assign ws = "+" -%}{%- assign wc = "" -%}{%- endif -%}
                 {%- if h.day_change_pct < 0 -%}{%- assign ts = "" -%}{%- assign tc = "pc__neg" -%}{%- else -%}{%- assign ts = "+" -%}{%- assign tc = "" -%}{%- endif -%}
+                {%- if h.pl < 0 -%}{%- assign ls = "" -%}{%- assign lc = "pc__neg" -%}{%- else -%}{%- assign ls = "+" -%}{%- assign lc = "" -%}{%- endif -%}
                 <tr>
                   <td>{{ h.ticker | split: "." | first }}<span class="pc__nm">{{ h.name }}</span></td>
                   <td>{{ h.value | round | number_with_delimiter }}</td>
                   <td>{{ h.weight | round: 1 }}%</td>
                   <td class="{{ wc }}">{% if h.history_change_pct != nil %}{{ ws }}{{ h.history_change_pct }}%{% else %}–{% endif %}</td>
                   <td class="{{ tc }}">{{ ts }}{{ h.day_change_pct }}%</td>
+                  <td class="{{ lc }}">{{ ls }}{{ h.pl | round | number_with_delimiter }}<span class="pc__nm">{% if h.pl_pct %}{{ ls }}{{ h.pl_pct }}%{% else %}no cost{% endif %}</span></td>
                 </tr>
               {%- endif -%}
             {%- endfor -%}
