@@ -5,7 +5,9 @@ This project shows your [Freedom24](https://freedom24.com) portfolio on an e-ink
 It has two parts:
 
 - **The sidecar** (`app.py`) reads your portfolio from the Freedom24 API and serves a JSON summary on your LAN.
-- **The Terminus extension** (`terminus/`) polls that JSON and renders it as a screen with totals, profit or loss, and one row per holding.
+- **Two Terminus extensions** (`terminus/`) poll that JSON and render it as screens:
+  - **Portfolio** shows totals, profit or loss, and one row per holding.
+  - **Performance** shows a two-week chart, daily changes, and the holdings of 1% or more.
 
 The sidecar uses the Python standard library only. It has no dependencies.
 
@@ -22,7 +24,7 @@ Freedom24 API  ──signed POST──▶  sidecar :8090  ◀──GET /portfoli
 | `compose.portainer.yaml` | Runs the sidecar as a Portainer stack built from this repo |
 | `Dockerfile` | Image used by the Portainer stack |
 | `.env.example` | Settings template. Copy it to `.env` |
-| `terminus/` | The Terminus extension: template, settings and setup steps |
+| `terminus/` | The two Terminus extensions: templates, settings and setup steps |
 
 ## Requirements
 
@@ -56,6 +58,7 @@ Edit `.env`:
 | `BASE_CURRENCY` | `USD` | Currency for all totals. Your account needs a cash row in this currency. |
 | `CACHE_SECONDS` | `300` | Seconds to reuse the last Freedom24 answer. |
 | `TZ` | `UTC` | Time zone for the `updated` time, for example `Europe/London`. |
+| `HISTORY_DAYS` | `14` | Calendar days of history for the performance chart. |
 | `DEBUG` | `0` | Set to `1` to enable `/raw`. Turn it off again afterwards. |
 | `PORT` | `8090` | Port the sidecar listens on inside the container. |
 | `F24_API_URL` | `https://freedom24.com/api` | API base URL. `https://tradernet.com/api` also works. |
@@ -199,9 +202,19 @@ The service has no image name on purpose. With a name, "Re-pull image" tries to 
       "day_change": 12.50,
       "day_change_pct": 0.17,
       "pl": 1540.00,
-      "pl_pct": 26.92
+      "pl_pct": 26.92,
+      "history_change_pct": -1.85
     }
   ],
+  "history": [
+    {"date": "2026-11-26", "label": "Thu 26", "value": 12300.10, "change": 0.0, "x": 0.0, "y": 92.0, "bar": 0.0},
+    {"date": "2026-11-27", "label": "Now", "value": 12345.67, "change": 45.57, "x": 1000.0, "y": 8.0, "bar": 100.0}
+  ],
+  "history_days": 14,
+  "history_change": 45.57,
+  "history_change_pct": 0.37,
+  "history_high": 12345.67,
+  "history_low": 12300.10,
   "updated": "14:05",
   "error": null
 }
@@ -221,6 +234,13 @@ These numbers are made up for the example.
 | `holdings` | One row per holding, largest `value` first |
 | `holdings[].weight` | Share of `total`, in percent |
 | `holdings[].pl_pct` | `null` when the holding has no cost basis, such as free promotional shares |
+| `holdings[].history_change_pct` | Price change since the first day of the history, in percent |
+| `history` | One point per weekday close in the last `HISTORY_DAYS` days, plus a last point `Now` at the live total. Empty when the price history is unavailable |
+| `history[].change` | Change from the previous point |
+| `history[].x`, `history[].y` | Position in a 0–1000 by 0–100 SVG viewBox, ready to draw |
+| `history[].bar` | Size of the day's change from 0 to 100, relative to the biggest daily change |
+| `history_change`, `history_change_pct` | Change from the first point to `Now` |
+| `history_high`, `history_low` | Highest and lowest point |
 | `updated` | Time of the last Freedom24 call, in `TZ` |
 | `error` | `null`, or a message. On an error, the response has only `error` and `updated` |
 
@@ -232,14 +252,17 @@ Returns the untouched Freedom24 response. It is off unless `DEBUG=1`, and it the
 
 ## How it works
 
-The sidecar makes two signed `POST` requests on each refresh:
+The sidecar makes three signed `POST` requests on each refresh:
 
 1. `getPositionJson` returns holdings, quantities, cost basis and cash. Freedom24 computes it overnight, so its prices do not move during trading hours.
 2. `getStockQuotesJson` with `{"tickers": "VUAA.EU,JPM.US,..."}` returns live prices for those holdings. The tickers must be separated by commas.
 
-If the quote request fails, the sidecar uses the snapshot prices from `getPositionJson`.
+3. `getHloc` with the same tickers returns daily price candles for the history. The sidecar caches them for an hour, because past closes do not change.
 
-Both requests are signed as the [Freedom24 API docs](https://freedom24.com/tradernet-api/auth-api) describe:
+If the quote request fails, the sidecar uses the snapshot prices from `getPositionJson`.
+If the candle request fails, `history` is empty, and the rest of the response is unaffected.
+
+All requests are signed as the [Freedom24 API docs](https://freedom24.com/tradernet-api/auth-api) describe:
 
 - The body is compact JSON, for example `{}`, sent with `Content-Type: application/json`.
 - `X-NtApi-PublicKey` holds the public key.
@@ -270,6 +293,20 @@ Two details matter here:
 
 - Rows already in `BASE_CURRENCY` are never converted.
 - `pos[]` and `acc[]` can carry different `currval` values for the same currency. Each list therefore uses its own `BASE_CURRENCY` rate.
+
+### History
+
+The history answers one question: how did the portfolio you hold today perform over the last two weeks?
+For each weekday, the sidecar prices today's holdings at that day's close and adds today's cash.
+
+This has two consequences:
+
+- It ignores trades, deposits and withdrawals inside the window. A purchase last week does not show as a jump.
+- It shows the current portfolio's performance, not the account balance on each past day.
+
+Each `getHloc` candle has a timestamp of 21:00 UTC, which is midnight Moscow time on the candle's trading day.
+The sidecar adds 3 hours to find the trading day.
+It skips weekend candles, which some exchanges return as flat rows. When a market was closed, as on a holiday, it repeats the last known close.
 
 ## Troubleshooting
 

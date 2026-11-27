@@ -5,10 +5,11 @@ the portfolio on the LAN: totals, profit or loss, and one row per holding.
 Standard library only.
 
 Endpoints
-  GET /portfolio  -> totals, P/L and holdings in BASE_CURRENCY, at live prices (see README.md)
+  GET /portfolio  -> totals, P/L, holdings and a two-week history in BASE_CURRENCY (see README.md)
   GET /raw        -> the untouched Freedom24 response (only when DEBUG=1)
 """
 
+import datetime
 import hashlib
 import hmac
 import json
@@ -24,8 +25,11 @@ CURRENCY = os.environ.get("BASE_CURRENCY", "USD")
 CACHE_SECONDS = int(os.environ.get("CACHE_SECONDS", "300"))
 DEBUG = os.environ.get("DEBUG", "0") == "1"
 PORT = int(os.environ.get("PORT", "8090"))
+HISTORY_DAYS = int(os.environ.get("HISTORY_DAYS", "14"))
+HISTORY_CACHE_SECONDS = 3600  # past daily closes do not change during the day
 
 _cache = {"at": 0.0, "raw": None, "error": None}
+_closes_cache = {"at": 0.0, "key": None, "closes": {}}
 
 
 def call(cmd, params=None):
@@ -71,11 +75,47 @@ def fetch_quotes(tickers):
     return {row.get("c"): row for row in rows if isinstance(row, dict) and row.get("c")}
 
 
-def fetch_raw():
-    """Return getPositionJson plus live quotes, cached for CACHE_SECONDS.
+def fetch_closes(tickers):
+    """Return daily closes as {ticker: {"YYYY-MM-DD": close}} from getHloc.
 
-    The quotes are stored in the response under the extra key "quotes".
-    If the quote call fails, "quotes" is empty and the snapshot prices are used.
+    Each candle is [high, low, open, close]. Its timestamp is 21:00 UTC, which
+    is midnight Moscow time on the candle's trading day, so the trading day is
+    the timestamp plus 3 hours. Weekend candles are skipped: some exchanges
+    return flat Saturday and Sunday rows.
+    """
+    key = ",".join(sorted(tickers))
+    if key and _closes_cache["key"] == key and time.time() - _closes_cache["at"] < HISTORY_CACHE_SECONDS:
+        return _closes_cache["closes"]
+    now = datetime.datetime.now()
+    since = now - datetime.timedelta(days=HISTORY_DAYS + 7)
+    stamp = "%d.%m.%Y %H:%M"
+    response = call("getHloc", {
+        "id": key,
+        "count": -1,
+        "timeframe": 1440,
+        "date_from": since.strftime(stamp),
+        "date_to": now.strftime(stamp),
+        "intervalMode": "ClosedRay",
+    })
+    candles = response.get("hloc") or {}
+    times = response.get("xSeries") or {}
+    closes = {}
+    for ticker, rows in candles.items():
+        for ts, row in zip(times.get(ticker) or [], rows):
+            day = (datetime.datetime.fromtimestamp(ts, datetime.timezone.utc)
+                   + datetime.timedelta(hours=3)).date()
+            if day.weekday() < 5 and isinstance(row, list) and len(row) >= 4 and num(row[3]):
+                closes.setdefault(ticker, {})[day.isoformat()] = num(row[3])
+    _closes_cache.update(at=time.time(), key=key, closes=closes)
+    return closes
+
+
+def fetch_raw():
+    """Return getPositionJson plus live quotes and daily closes, cached for CACHE_SECONDS.
+
+    The quotes are stored in the response under the extra key "quotes", and the
+    daily closes under "closes". If either call fails, its key is empty: the
+    snapshot prices are used, and the history is left out.
     """
     if time.time() - _cache["at"] < CACHE_SECONDS and (_cache["raw"] or _cache["error"]):
         return _cache["raw"], _cache["error"]
@@ -90,6 +130,10 @@ def fetch_raw():
             raw["quotes"] = fetch_quotes([p.get("i") for p in positions if p.get("i")])
         except Exception:  # keep the snapshot prices when quotes fail
             raw["quotes"] = {}
+        try:
+            raw["closes"] = fetch_closes([p.get("i") for p in positions if p.get("i")])
+        except Exception:  # leave the history out when the candles fail
+            raw["closes"] = {}
     _cache.update(at=time.time(), raw=raw, error=error)
     return raw, error
 
@@ -128,6 +172,7 @@ def summarize(raw):
     quotes = raw.get("quotes") or {} if isinstance(raw, dict) else {}
 
     holdings = []
+    units = []  # (ticker, quantity in BASE_CURRENCY units, current price) for the history
     invested = cost = change = 0.0
     live = 0
     for p in positions:
@@ -152,6 +197,7 @@ def summarize(raw):
         invested += value * f
         cost += row_cost
         change += row_change
+        units.append((p.get("i"), qty * f, price))
         holdings.append({
             "ticker": p.get("i") or "",
             "name": p.get("name") or "",
@@ -172,6 +218,10 @@ def summarize(raw):
     holdings.sort(key=lambda h: h["value"], reverse=True)
     for h in holdings:
         h["weight"] = pct(h["value"], total)
+    history = build_history(raw.get("closes") or {}, units, cash, total)
+    by_ticker = history.pop("history_by_ticker", {})
+    for h in holdings:
+        h["history_change_pct"] = by_ticker.get(h["ticker"])
 
     return {
         "total": round(total, 2),
@@ -186,7 +236,64 @@ def summarize(raw):
         "positions": len(holdings),
         "live_prices": live,
         "holdings": holdings,
+        **history,
         "error": None,
+    }
+
+
+def build_history(closes, units, cash, total):
+    """Portfolio value at each weekday close of the last HISTORY_DAYS days, plus now.
+
+    Each past value is today's holdings priced at that day's close, plus today's
+    cash. It ignores trades and deposits inside the window, so it shows how the
+    current portfolio performed, not the account balance on each day.
+    A missing close, such as a market holiday, repeats the last known close.
+    """
+    if not closes or not units:
+        return {"history": []}
+    today = datetime.date.today()
+    days = [today - datetime.timedelta(days=n) for n in range(HISTORY_DAYS, 0, -1)]
+    days = [d for d in days if d.weekday() < 5]
+
+    def close_on(ticker, day, fallback):
+        series = closes.get(ticker) or {}
+        known = [d for d in series if d <= day.isoformat()]
+        if known:
+            return series[max(known)]
+        return series[min(series)] if series else fallback
+
+    points = []
+    for day in days:
+        value = cash + sum(q * (close_on(t, day, price) or 0.0) for t, q, price in units)
+        points.append({"date": day.isoformat(), "label": day.strftime("%a %d"), "value": round(value, 2)})
+    points.append({"date": today.isoformat(), "label": "Now", "value": round(total, 2)})
+
+    values = [p["value"] for p in points]
+    low, high = min(values), max(values)
+    span = (high - low) or 1.0
+    for i, point in enumerate(points):
+        point["change"] = round(point["value"] - points[i - 1]["value"], 2) if i else 0.0
+        # x and y place the point in a 0–1000 by 0–100 SVG viewBox, with 8% padding.
+        point["x"] = round(i * 1000 / (len(points) - 1), 1) if len(points) > 1 else 500.0
+        point["y"] = round(92 - (point["value"] - low) / span * 84, 1)
+    biggest = max(abs(p["change"]) for p in points) or 1.0
+    for point in points:
+        # bar is the size of the day's change, 0–100, relative to the biggest daily move.
+        point["bar"] = round(abs(point["change"]) / biggest * 100, 1)
+    by_ticker = {}
+    for ticker, _, price in units:
+        start = close_on(ticker, days[0], price) if days else None
+        if ticker and start and price is not None:
+            by_ticker[ticker] = round((price - start) / start * 100, 2)
+    first = values[0]
+    return {
+        "history": points,
+        "history_by_ticker": by_ticker,
+        "history_days": HISTORY_DAYS,
+        "history_change": round(values[-1] - first, 2),
+        "history_change_pct": round((values[-1] - first) / first * 100, 2) if first else 0.0,
+        "history_high": round(high, 2),
+        "history_low": round(low, 2),
     }
 
 
