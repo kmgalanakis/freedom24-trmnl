@@ -6,7 +6,7 @@ Add both to a playlist, and the device rotates between them.
 | Folder | Extension | What it shows |
 | --- | --- | --- |
 | `portfolio/` | Freedom24 Portfolio | Totals, profit or loss, and every holding |
-| `performance/` | Freedom24 Performance | A two-week chart, daily changes, and holdings of 1% or more |
+| `performance/` | Freedom24 Performance | A chart of the last two weeks or another range, daily changes, and holdings of 1% or more |
 
 Each folder holds two files in the format that Terminus itself exports and imports:
 
@@ -24,14 +24,24 @@ Each folder holds two files in the format that Terminus itself exports and impor
 
 ## Performance screen
 
-- The portfolio total, and a badge with the change over the last two weeks.
-- A 3×2 grid: change today, total profit or loss, invested amount, the two-week high and low, and cost basis.
+- The portfolio total, and a badge with the change over the range. The range is two weeks unless you change it. See [Change the range](#change-the-range).
+- A 3×2 grid: change today, total profit or loss, invested amount, the high and low of the range, and cost basis.
 - A line chart of the portfolio value at each weekday close, ending at the live value. The open circle marks now.
 - A row of bars with the change on each day. A filled bar is a gain, and an outlined bar is a loss.
-- A table of the holdings of 1% or more, with value, weight, two-week change (`2W`), today's change, and profit or loss.
+- A table of the holdings of 1% or more, with value, weight, the change over the range (for example `2W` or `30D`), today's change, and profit or loss.
 
-The chart prices today's holdings at each past close. It ignores trades and deposits inside the two weeks.
+The chart prices today's holdings at each past close. It ignores trades and deposits inside the range.
 See [History](../README.md#history) in the main README.
+
+## Change the range
+
+The performance screen shows the history that the sidecar returns. You can change its range in two ways:
+
+- **For this screen only:** open the extension in Terminus, open its exchange, and add `?days=` to the URL, for example `http://SIDECAR_HOST:8090/portfolio?days=30`. Save, then click **Build**.
+- **For every request:** set `HISTORY_DAYS` in the sidecar's settings and restart it.
+
+The range can be 2 to 92 calendar days. The labels follow it: 14 days reads "2 weeks", "2-week high" and `2W`, and 30 days reads "30 days", "30-day high" and `30D`.
+The chart labels about 6 dates. Above 16 points, the daily bars label only those dates too, and above 32 points, the chart draws only the dot for now.
 
 ## Shared behavior
 

@@ -7,7 +7,7 @@ It has two parts:
 - **The sidecar** (`app.py`) reads your portfolio from the Freedom24 API and serves a JSON summary on your LAN.
 - **Two Terminus extensions** (`terminus/`) poll that JSON and render it as screens:
   - **Portfolio** shows totals, profit or loss, and one row per holding.
-  - **Performance** shows a two-week chart, daily changes, and the holdings of 1% or more.
+  - **Performance** shows a chart of the last two weeks or another range you choose, daily changes, and the holdings of 1% or more.
 
 The sidecar uses the Python standard library only. It has no dependencies.
 
@@ -58,7 +58,7 @@ Edit `.env`:
 | `BASE_CURRENCY` | `USD` | Currency for all totals. Your account needs a cash row in this currency. |
 | `CACHE_SECONDS` | `300` | Seconds to reuse the last Freedom24 answer. |
 | `TZ` | `UTC` | Time zone for the `updated` time, for example `Europe/London`. |
-| `HISTORY_DAYS` | `14` | Calendar days of history for the performance chart. |
+| `HISTORY_DAYS` | `14` | Default calendar days of history for the performance chart. A request can override it with `?days=`. |
 | `DEBUG` | `0` | Set to `1` to enable `/raw`. Turn it off again afterwards. |
 | `PORT` | `8090` | Port the sidecar listens on inside the container. |
 | `F24_API_URL` | `https://freedom24.com/api` | API base URL. `https://tradernet.com/api` also works. |
@@ -177,6 +177,9 @@ The service has no image name on purpose. With a name, "Re-pull image" tries to 
 
 ### `GET /portfolio`
 
+Optional query parameter: `days`, the calendar days of history, from 2 to 92. It defaults to `HISTORY_DAYS`.
+For example, `/portfolio?days=30` returns a 30-day history. A value outside the range is clamped to it, and an invalid value falls back to the default.
+
 ```json
 {
   "total": 12345.67,
@@ -207,10 +210,13 @@ The service has no image name on purpose. With a name, "Re-pull image" tries to 
     }
   ],
   "history": [
-    {"date": "2026-11-26", "label": "Thu 26", "value": 12300.10, "change": 0.0, "x": 0.0, "y": 92.0, "bar": 0.0},
-    {"date": "2026-11-27", "label": "Now", "value": 12345.67, "change": 45.57, "x": 1000.0, "y": 8.0, "bar": 100.0}
+    {"date": "2026-11-26", "label": "Thu 26", "value": 12300.10, "change": 0.0, "x": 0.0, "y": 92.0, "bar": 0.0, "tick": true},
+    {"date": "2026-11-27", "label": "Now", "value": 12345.67, "change": 45.57, "x": 1000.0, "y": 8.0, "bar": 100.0, "tick": true}
   ],
   "history_days": 14,
+  "history_label": "2 weeks",
+  "history_adjective": "2-week",
+  "history_short": "2W",
   "history_change": 45.57,
   "history_change_pct": 0.37,
   "history_high": 12345.67,
@@ -235,10 +241,13 @@ These numbers are made up for the example.
 | `holdings[].weight` | Share of `total`, in percent |
 | `holdings[].pl_pct` | `null` when the holding has no cost basis, such as free promotional shares |
 | `holdings[].history_change_pct` | Price change since the first day of the history, in percent |
-| `history` | One point per weekday close in the last `HISTORY_DAYS` days, plus a last point `Now` at the live total. Empty when the price history is unavailable |
+| `history` | One point per weekday close in the last `history_days` days, plus a last point `Now` at the live total. Empty when the price history is unavailable |
 | `history[].change` | Change from the previous point |
 | `history[].x`, `history[].y` | Position in a 0–1000 by 0–100 SVG viewBox, ready to draw |
 | `history[].bar` | Size of the day's change from 0 to 100, relative to the biggest daily change |
+| `history[].tick` | `true` for about 6 evenly spaced points, always including the first and `Now`. The chart labels only these dates |
+| `history_days` | Calendar days the history covers |
+| `history_label`, `history_adjective`, `history_short` | Words for the range, for example `2 weeks`, `2-week` and `2W`, or `30 days`, `30-day` and `30D` |
 | `history_change`, `history_change_pct` | Change from the first point to `Now` |
 | `history_high`, `history_low` | Highest and lowest point |
 | `updated` | Time of the last Freedom24 call, in `TZ` |
@@ -296,7 +305,7 @@ Two details matter here:
 
 ### History
 
-The history answers one question: how did the portfolio you hold today perform over the last two weeks?
+The history answers one question: how did the portfolio you hold today perform over the last two weeks, or over the range you chose?
 For each weekday, the sidecar prices today's holdings at that day's close and adds today's cash.
 
 This has two consequences:

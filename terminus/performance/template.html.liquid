@@ -27,7 +27,7 @@
       .pc__xlab { position: absolute; top: 0; font-size: 13px; font-weight: 600; white-space: nowrap; transform: translateX(-50%); }
       .pc__xlab:first-child { transform: none; }
       .pc__xlab:last-child { transform: translateX(-100%); }
-      .pc__bars { display: flex; gap: 6px; margin-right: 70px; }
+      .pc__bars { display: flex; gap: 4px; margin-right: 70px; }
       .pc__day { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; }
       .pc__half { width: 100%; height: 28px; display: flex; justify-content: center; }
       .pc__half--up { align-items: flex-end; border-bottom: 2px solid #000; }
@@ -52,10 +52,11 @@
         {%- if d.history_change < 0 -%}{%- assign hdir = "down" -%}{%- assign hsign = "" -%}{%- assign harrow = "▼" -%}{%- else -%}{%- assign hdir = "up" -%}{%- assign hsign = "+" -%}{%- assign harrow = "▲" -%}{%- endif -%}
         {%- if d.day_change < 0 -%}{%- assign ddir = "down" -%}{%- assign dsign = "" -%}{%- else -%}{%- assign ddir = "up" -%}{%- assign dsign = "+" -%}{%- endif -%}
         {%- assign first = d.history | first -%}{%- assign last = d.history | last -%}
+        {%- if d.history.size > 16 -%}{%- assign many = true -%}{%- else -%}{%- assign many = false -%}{%- endif -%}
 
         <div class="pc__head">
           <div>
-            <div class="pc__k">Last {{ d.history_days }} days</div>
+            <div class="pc__k">Last {{ d.history_label | default: "2 weeks" }}</div>
             <div class="pc__total">{{ d.total | round | number_with_delimiter }}<span class="pc__cur">{{ d.currency }}</span></div>
           </div>
           <div class="pc__badge pc__badge--{{ hdir }}">
@@ -69,8 +70,8 @@
           <div class="pc__stat pc__stat--{{ ddir }}"><div class="pc__k">Today</div><div class="pc__stat-v">{{ dsign }}{{ d.day_change | round | number_with_delimiter }}<span class="pc__sub">{{ dsign }}{{ d.day_change_pct }}%</span></div></div>
           <div class="pc__stat pc__stat--{{ pdir }}"><div class="pc__k">Total P/L</div><div class="pc__stat-v">{{ psign }}{{ d.pl | round | number_with_delimiter }}<span class="pc__sub">{{ psign }}{{ d.pl_pct }}%</span></div></div>
           <div class="pc__stat"><div class="pc__k">Invested</div><div class="pc__stat-v">{{ d.invested | round | number_with_delimiter }}</div></div>
-          <div class="pc__stat"><div class="pc__k">2-week high</div><div class="pc__stat-v">{{ d.history_high | round | number_with_delimiter }}</div></div>
-          <div class="pc__stat"><div class="pc__k">2-week low</div><div class="pc__stat-v">{{ d.history_low | round | number_with_delimiter }}</div></div>
+          <div class="pc__stat"><div class="pc__k">{{ d.history_adjective | default: "2-week" }} high</div><div class="pc__stat-v">{{ d.history_high | round | number_with_delimiter }}</div></div>
+          <div class="pc__stat"><div class="pc__k">{{ d.history_adjective | default: "2-week" }} low</div><div class="pc__stat-v">{{ d.history_low | round | number_with_delimiter }}</div></div>
           <div class="pc__stat"><div class="pc__k">Cost</div><div class="pc__stat-v">{{ d.cost | round | number_with_delimiter }}</div></div>
         </div>
 
@@ -82,15 +83,14 @@
             <polyline points="{% for p in d.history %}{{ p.x }},{{ p.y | times: 4.2 }} {% endfor %}" fill="none" stroke="#000" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
           </svg>
           {%- for p in d.history -%}
-            <span class="pc__dot{% if forloop.last %} pc__dot--now{% endif %}" style="left: {{ p.x | divided_by: 10.0 }}%; top: {{ p.y }}%"></span>
+            {%- if d.history.size <= 32 or forloop.last -%}<span class="pc__dot{% if forloop.last %} pc__dot--now{% endif %}" style="left: {{ p.x | divided_by: 10.0 }}%; top: {{ p.y }}%"></span>{%- endif -%}
           {%- endfor -%}
           <span class="pc__ylab" style="top: 8%">{{ d.history_high | round | number_with_delimiter }}</span>
           <span class="pc__ylab" style="top: 92%">{{ d.history_low | round | number_with_delimiter }}</span>
         </div>
         <div class="pc__xlabs">
           {%- for p in d.history -%}
-            {%- assign even = forloop.index0 | modulo: 2 -%}
-            {%- if even == 0 or forloop.last -%}<span class="pc__xlab" style="left: {{ p.x | divided_by: 10.0 }}%">{{ p.label }}</span>{%- endif -%}
+            {%- if p.tick -%}<span class="pc__xlab" style="left: {{ p.x | divided_by: 10.0 }}%">{{ p.label }}</span>{%- endif -%}
           {%- endfor -%}
         </div>
 
@@ -101,7 +101,7 @@
               <div class="pc__day">
                 <div class="pc__half pc__half--up">{%- if p.change >= 0 -%}<div class="pc__bar pc__bar--up" style="height: {{ p.bar }}%"></div>{%- endif -%}</div>
                 <div class="pc__half pc__half--down">{%- if p.change < 0 -%}<div class="pc__bar pc__bar--down" style="height: {{ p.bar }}%"></div>{%- endif -%}</div>
-                <div class="pc__daylab">{{ p.label | split: " " | last }}</div>
+                <div class="pc__daylab">{% if many == false or p.tick %}{{ p.label | split: " " | last }}{% else %}&nbsp;{% endif %}</div>
               </div>
             {%- endfor -%}
           </div>
@@ -110,7 +110,7 @@
         <table class="pc__table">
           <colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"><col class="c6"></colgroup>
           <thead>
-            <tr><th>Holding</th><th>Value</th><th>Weight</th><th>2W</th><th>Today</th><th>P/L</th></tr>
+            <tr><th>Holding</th><th>Value</th><th>Weight</th><th>{{ d.history_short | default: "2W" }}</th><th>Today</th><th>P/L</th></tr>
           </thead>
           <tbody>
             {%- for h in d.holdings -%}

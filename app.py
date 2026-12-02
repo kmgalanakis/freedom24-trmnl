@@ -15,6 +15,7 @@ import hmac
 import json
 import os
 import time
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -26,6 +27,7 @@ CACHE_SECONDS = int(os.environ.get("CACHE_SECONDS", "300"))
 DEBUG = os.environ.get("DEBUG", "0") == "1"
 PORT = int(os.environ.get("PORT", "8090"))
 HISTORY_DAYS = int(os.environ.get("HISTORY_DAYS", "14"))
+MAX_HISTORY_DAYS = 92  # longest range a ?days= request may ask for
 HISTORY_CACHE_SECONDS = 3600  # past daily closes do not change during the day
 
 _cache = {"at": 0.0, "raw": None, "error": None}
@@ -87,7 +89,8 @@ def fetch_closes(tickers):
     if key and _closes_cache["key"] == key and time.time() - _closes_cache["at"] < HISTORY_CACHE_SECONDS:
         return _closes_cache["closes"]
     now = datetime.datetime.now()
-    since = now - datetime.timedelta(days=HISTORY_DAYS + 7)
+    # Fetch the longest allowed range once, so every ?days= value is served from the cache.
+    since = now - datetime.timedelta(days=max(HISTORY_DAYS, MAX_HISTORY_DAYS) + 7)
     stamp = "%d.%m.%Y %H:%M"
     response = call("getHloc", {
         "id": key,
@@ -138,7 +141,7 @@ def fetch_raw():
     return raw, error
 
 
-def summarize(raw):
+def summarize(raw, days=None):
     """Total value and day change in BASE_CURRENCY.
 
     currval is each row's rate against one shared internal currency, not a
@@ -218,7 +221,7 @@ def summarize(raw):
     holdings.sort(key=lambda h: h["value"], reverse=True)
     for h in holdings:
         h["weight"] = pct(h["value"], total)
-    history = build_history(raw.get("closes") or {}, units, cash, total)
+    history = build_history(raw.get("closes") or {}, units, cash, total, days or HISTORY_DAYS)
     by_ticker = history.pop("history_by_ticker", {})
     for h in holdings:
         h["history_change_pct"] = by_ticker.get(h["ticker"])
@@ -241,8 +244,16 @@ def summarize(raw):
     }
 
 
-def build_history(closes, units, cash, total):
-    """Portfolio value at each weekday close of the last HISTORY_DAYS days, plus now.
+def range_labels(period):
+    """Words for a range of period days: ("2 weeks", "2-week", "2W") or ("30 days", "30-day", "30D")."""
+    if period % 7 == 0:
+        weeks = period // 7
+        return (f"{weeks} week" + ("s" if weeks > 1 else ""), f"{weeks}-week", f"{weeks}W")
+    return (f"{period} days", f"{period}-day", f"{period}D")
+
+
+def build_history(closes, units, cash, total, period):
+    """Portfolio value at each weekday close of the last period days, plus now.
 
     Each past value is today's holdings priced at that day's close, plus today's
     cash. It ignores trades and deposits inside the window, so it shows how the
@@ -252,7 +263,7 @@ def build_history(closes, units, cash, total):
     if not closes or not units:
         return {"history": []}
     today = datetime.date.today()
-    days = [today - datetime.timedelta(days=n) for n in range(HISTORY_DAYS, 0, -1)]
+    days = [today - datetime.timedelta(days=n) for n in range(period, 0, -1)]
     days = [d for d in days if d.weekday() < 5]
 
     def close_on(ticker, day, fallback):
@@ -276,6 +287,14 @@ def build_history(closes, units, cash, total):
         # x and y place the point in a 0–1000 by 0–100 SVG viewBox, with 8% padding.
         point["x"] = round(i * 1000 / (len(points) - 1), 1) if len(points) > 1 else 500.0
         point["y"] = round(92 - (point["value"] - low) / span * 84, 1)
+    # tick marks the points whose date the chart labels: about 6, always the first and last.
+    step = max(1, -(-(len(points) - 1) // 5))
+    ticks = set(range(0, len(points), step))
+    if len(points) - 1 - max(ticks) < step / 2:
+        ticks.discard(max(ticks))
+    ticks.update({0, len(points) - 1})
+    for i, point in enumerate(points):
+        point["tick"] = i in ticks
     biggest = max(abs(p["change"]) for p in points) or 1.0
     for point in points:
         # bar is the size of the day's change, 0–100, relative to the biggest daily move.
@@ -286,10 +305,14 @@ def build_history(closes, units, cash, total):
         if ticker and start and price is not None:
             by_ticker[ticker] = round((price - start) / start * 100, 2)
     first = values[0]
+    label, adjective, short = range_labels(period)
     return {
         "history": points,
         "history_by_ticker": by_ticker,
-        "history_days": HISTORY_DAYS,
+        "history_days": period,
+        "history_label": label,
+        "history_adjective": adjective,
+        "history_short": short,
         "history_change": round(values[-1] - first, 2),
         "history_change_pct": round((values[-1] - first) / first * 100, 2) if first else 0.0,
         "history_high": round(high, 2),
@@ -307,7 +330,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        path = self.path.split("?")[0]
+        path, _, query = self.path.partition("?")
+        params = urllib.parse.parse_qs(query)
+        try:
+            days = int(params.get("days", [HISTORY_DAYS])[0])
+        except ValueError:
+            days = HISTORY_DAYS
+        days = min(max(days, 2), MAX_HISTORY_DAYS)
         if path == "/raw" and DEBUG:
             raw, error = fetch_raw()
             return self._send(200, raw if raw is not None else {"error": error})
@@ -316,7 +345,7 @@ class Handler(BaseHTTPRequestHandler):
         if not PUBLIC_KEY or not PRIVATE_KEY:
             return self._send(200, {"error": "F24_PUBLIC_KEY / F24_PRIVATE_KEY not set"})
         raw, error = fetch_raw()
-        body = {"error": error} if error or raw is None else summarize(raw)
+        body = {"error": error} if error or raw is None else summarize(raw, days)
         body["updated"] = time.strftime("%H:%M", time.localtime(_cache["at"]))
         self._send(200, body)
 
