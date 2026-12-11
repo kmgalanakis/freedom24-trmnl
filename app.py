@@ -15,6 +15,7 @@ import hmac
 import json
 import os
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -53,8 +54,19 @@ def call(cmd, params=None):
             "X-NtApi-Sig": signature,
         },
     )
-    with urllib.request.urlopen(request, timeout=20) as response:
-        return json.loads(response.read().decode())
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        # Freedom24 explains a refusal in a JSON body, for example
+        # {"error": "Api key has expired"}. Pass that text on instead of only the status.
+        try:
+            detail = json.loads(exc.read().decode()).get("error")
+        except Exception:
+            detail = None
+        if detail:
+            raise RuntimeError(f"Freedom24 {exc.code}: {detail}") from exc
+        raise
 
 
 def num(value):
@@ -126,7 +138,7 @@ def fetch_raw():
         raw = call("getPositionJson")
         error = raw.get("errMsg") or raw.get("error") if isinstance(raw, dict) else None
     except Exception as exc:  # network, HTTP or JSON errors
-        raw, error = None, f"{type(exc).__name__}: {exc}"
+        raw, error = None, str(exc) if isinstance(exc, RuntimeError) else f"{type(exc).__name__}: {exc}"
     if isinstance(raw, dict) and not error:
         positions = ((raw.get("result") or {}).get("ps") or {}).get("pos") or []
         try:

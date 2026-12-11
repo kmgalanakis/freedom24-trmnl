@@ -322,6 +322,7 @@ It skips weekend candles, which some exchanges return as flat rows. When a marke
 | Symptom | Cause and fix |
 | --- | --- |
 | `HTTPError: HTTP Error 403: Forbidden` | Cloudflare blocks the default `Python-urllib` User-Agent with error 1010. The sidecar sends its own User-Agent. If the error returns, check that your copy still sends it. |
+| `Freedom24 403: Api key has expired` | Freedom24 API keys expire. The first pair here stopped working after about 30 days. Generate a new pair on the [API key page](https://freedom24.com/tradernet-api/auth-api), put it in `.env` or the Portainer variables, and recreate the container. |
 | `F24_PUBLIC_KEY / F24_PRIVATE_KEY not set` | `.env` or the Portainer variables are empty or not saved. Recreate the container after you change them. |
 | `no USD row in acc[] to convert with` | Your account has no cash row in `BASE_CURRENCY`. Choose a currency your account holds. |
 | Portainer: `pull access denied for ...` | The service in `compose.portainer.yaml` has an image name. Remove it, so Portainer builds the image and never pulls it. |
